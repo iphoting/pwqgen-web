@@ -11,3 +11,35 @@ updates:
   - iphoting
   assignees:
   - iphoting
+- package-ecosystem: docker
+  directory: "/"
+  schedule:
+    interval: weekly
+    day: monday
+    time: "06:00"
+    timezone: Asia/Singapore
+  open-pull-requests-limit: 5
+  reviewers:
+  - iphoting
+  assignees:
+  - iphoting
+  ignore:
+  # Major runtime moves (e.g. Ruby 4, Node 24) are deliberate upgrades, not routine bumps.
+  - dependency-name: "ruby"
+    update-types: ["version-update:semver-major"]
+- package-ecosystem: github-actions
+  directory: "/"
+  schedule:
+    interval: weekly
+    day: monday
+    time: "06:00"
+    timezone: Asia/Singapore
+  open-pull-requests-limit: 5
+  reviewers:
+  - iphoting
+  assignees:
+  - iphoting
+  groups:
+    github-actions:
+      patterns:
+      - "*"

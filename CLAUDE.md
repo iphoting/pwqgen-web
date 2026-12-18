@@ -139,9 +139,10 @@ Dockerfile harmonisation (see harmonisation plan in git history).
 - Runs `bundle exec rake test` (Cucumber suite)
 
 **`dokku.yml`** — runs on push to `master` only:
-- Deploys to Dokku: `ssh://dokku@c.iphoting.cc:3022/pwqgen`
+- Deploys to Dokku: `ssh://dokku@dokku-ssh.iphoting.cc/pwqgen` through a Cloudflare Access SSH tunnel (`cloudflared access ssh`, pinned image)
 - Uses `SSH_PRIVATE_KEY` secret
-- Force-push; in-progress runs cancelled by concurrency control
+- Force-push; deploys are queued (not cancelled) so Dokku's deploy lock is never left behind
+- Retries the push when the tunnel connection drops or the app is locked; other push failures fail the job
 
 ---
 

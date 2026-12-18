@@ -1,4 +1,4 @@
-FROM ruby:3.4.9-slim AS builder
+FROM ruby:3.4.13-slim AS builder
 
 RUN \
 	apt-get update && apt-get upgrade -y && \
@@ -17,7 +17,7 @@ RUN bundle install --no-cache && \
 	find vendor/bundle/ruby/*/gems/ -name "*.c" -delete && \
 	find vendor/bundle/ruby/*/gems/ -name "*.o" -delete
 
-FROM ruby:3.4.9-slim
+FROM ruby:3.4.13-slim
 
 RUN gem install bundler --no-document
 

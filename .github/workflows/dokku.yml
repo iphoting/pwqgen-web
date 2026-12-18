@@ -7,32 +7,93 @@ on:
     branches:
       - master
 
+# Queue deploys instead of cancelling the one in progress. Cancelling only
+# stops the GitHub runner: Dokku keeps building on the server and holds the
+# app's deploy lock, so the next push was refused with "deploy lock in place".
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DOKKU_HOST: dokku-ssh.iphoting.cc
+      DOKKU_APP: pwqgen
+      # Pinned so every run (and every retry) uses the same cloudflared build.
+      CLOUDFLARED_IMAGE: cloudflare/cloudflared:2026.12.2
     steps:
       - name: Cloning repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Set up SSH and push to dokku
+
+      - name: Pull cloudflared
+        run: docker pull --quiet "$CLOUDFLARED_IMAGE"
+
+      - name: Set up SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
-          mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
           chmod 600 ~/.ssh/id_rsa
-          cat >> ~/.ssh/config <<'EOF'
-          Host dokku-ssh.iphoting.cc
-            ProxyCommand docker run --rm -i cloudflare/cloudflared:latest access ssh --hostname %h
+          cat >> ~/.ssh/config <<EOF
+          Host ${DOKKU_HOST}
+            ProxyCommand docker run --rm -i ${CLOUDFLARED_IMAGE} access ssh --hostname %h
             IdentityFile ~/.ssh/id_rsa
             StrictHostKeyChecking no
+            ConnectTimeout 60
             ServerAliveInterval 30
             ServerAliveCountMax 20
           EOF
-          git remote add dokku ssh://dokku@dokku-ssh.iphoting.cc/pwqgen
-          git push dokku HEAD:master --force
+          git remote add dokku "ssh://dokku@${DOKKU_HOST}/${DOKKU_APP}"
+
+      # The SSH session through the Cloudflare tunnel is sometimes closed from
+      # the far side mid-push. Retry only on those dropped connections and on
+      # the deploy lock a dropped push leaves behind; a real build or
+      # healthcheck failure fails the job straight away.
+      - name: Push to dokku
+        shell: bash
+        run: |
+          max_drops=4
+          max_lock_waits=15
+          drops=0
+          lock_waits=0
+          attempt=0
+          while :; do
+            attempt=$((attempt + 1))
+            echo "::group::git push (attempt ${attempt})"
+            set +e
+            git push dokku HEAD:master --force 2>&1 | tee push.log
+            status=${PIPESTATUS[0]}
+            set -e
+            echo "::endgroup::"
+            if [ "$status" -eq 0 ]; then
+              echo "Deployed ${DOKKU_APP} on attempt ${attempt}."
+              exit 0
+            fi
+
+            if grep -q 'deploy lock in place' push.log; then
+              lock_waits=$((lock_waits + 1))
+              if [ "$lock_waits" -gt "$max_lock_waits" ]; then
+                echo "::error::${DOKKU_APP} stayed locked; another deploy may be stuck. Check with 'dokku apps:locked ${DOKKU_APP}'."
+                exit 1
+              fi
+              echo "::warning::${DOKKU_APP} is locked by a build still running on the server; waiting 60s (${lock_waits}/${max_lock_waits})."
+              sleep 60
+            elif grep -Eq 'closed by remote host|remote end hung up|unexpected disconnect|Broken pipe|Connection reset|Connection timed out|kex_exchange_identification|websocket' push.log; then
+              drops=$((drops + 1))
+              if [ "$drops" -ge "$max_drops" ]; then
+                echo "::error::The SSH connection to ${DOKKU_HOST} dropped ${drops} times; giving up."
+                exit 1
+              fi
+              wait=$((drops * 30))
+              echo "::warning::The SSH connection to ${DOKKU_HOST} dropped; retrying in ${wait}s (${drops}/${max_drops})."
+              sleep "$wait"
+            else
+              echo "::error::git push failed (exit ${status}) for a reason other than a dropped connection or deploy lock; not retrying."
+              exit "$status"
+            fi
+          done

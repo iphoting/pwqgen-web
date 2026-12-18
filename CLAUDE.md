@@ -14,7 +14,7 @@ Deployed on Dokku. Served by Puma.
 
 | Layer | Technology |
 |---|---|
-| Ruby version | 3.4.9 (see `.ruby-version`) |
+| Ruby version | 3.4.13 (see `.ruby-version`) |
 | Web framework | Sinatra 4.x with `sinatra-contrib` namespaces |
 | Templating | Haml 5.x |
 | Asset pipeline | Sprockets 4 + Uglifier (requires Node.js at build time) |

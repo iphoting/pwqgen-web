@@ -14,7 +14,7 @@ gem 'rack-timeout'
 gem 'sprockets'
 gem 'uglifier'
 
-gem 'pwqgen.rb', "~> 0.1"
+gem 'pwqgen.rb', "~> 0.2"
 gem 'sys-uname'
 gem 'puma'
 
